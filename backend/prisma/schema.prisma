@@ -1,0 +1,82 @@
+// Prisma schema file
+// Phase 1 scope: only the tables needed for authentication.
+// Problems, Submissions, Contests, Goals, Roadmaps, AIReports, ResumeReports,
+// Notifications and Badges are added in later phases per the project plan.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A user of the platform. Can sign up with email/password OR via an OAuth
+// provider (Google for login, GitHub for login + data linking). password
+// is nullable because OAuth-only users never set one.
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String? // null for users who only ever used OAuth
+  name          String
+  avatarUrl     String?
+  isEmailVerified Boolean @default(false)
+  role          Role      @default(USER)
+
+  linkedAccounts LinkedAccount[]
+  refreshTokens  RefreshToken[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("users")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+// One row per OAuth provider a user has connected. A single user can have
+// both a GOOGLE row (used to log in) and a GITHUB row (used to log in
+// and/or to authorize GitHub analytics ingestion in later phases).
+model LinkedAccount {
+  id             String   @id @default(uuid())
+  provider       Provider
+  providerUserId String // the id GitHub/Google assigns to the account
+  accessToken    String? // provider API token, encrypted at rest in a later phase
+  refreshToken   String?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // A given provider account can only ever be linked to one platform user.
+  @@unique([provider, providerUserId])
+  @@map("linked_accounts")
+}
+
+enum Provider {
+  GOOGLE
+  GITHUB
+}
+
+// Refresh tokens are stored (hashed) so they can be individually revoked
+// (e.g. on logout, or "log out of all devices") instead of relying only on
+// their expiry. See token.service.js for why this table exists.
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique // SHA-256 hash of the actual token, never the raw token
+  revoked   Boolean  @default(false)
+  expiresAt DateTime
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
