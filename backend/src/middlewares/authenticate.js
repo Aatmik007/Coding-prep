@@ -19,6 +19,7 @@ function authenticate(req, res, next) {
   try {
     const payload = jwtUtil.verifyAccessToken(token);
     req.userId = payload.sub; // controllers read req.userId, never trust a client-supplied id
+    req.userRole = payload.role; // used by the authorize middleware for RBAC checks
     next();
   } catch (err) {
     // Expired vs malformed both simply mean "not authenticated" from the

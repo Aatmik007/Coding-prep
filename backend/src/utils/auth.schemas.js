@@ -17,4 +17,27 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
-module.exports = { registerSchema, loginSchema };
+const verifyEmailSchema = z.object({
+  token: z.string().min(1, 'Token is required'),
+});
+
+const forgotPasswordSchema = z.object({
+  email: z.string().email('Must be a valid email address'),
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1, 'Token is required'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .regex(/[A-Z]/, 'Password must contain an uppercase letter')
+    .regex(/[0-9]/, 'Password must contain a number'),
+});
+
+module.exports = {
+  registerSchema,
+  loginSchema,
+  verifyEmailSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+};

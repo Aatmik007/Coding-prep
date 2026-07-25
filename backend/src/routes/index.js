@@ -1,5 +1,6 @@
 const express = require('express');
 const authRoutes = require('./auth.routes');
+const adminRoutes = require('./admin.routes');
 
 const router = express.Router();
 
@@ -7,5 +8,6 @@ const router = express.Router();
 // breaking changes behind /api/v2 later without touching every existing
 // client integration.
 router.use('/auth', authRoutes);
+router.use('/admin', adminRoutes);
 
 module.exports = router;

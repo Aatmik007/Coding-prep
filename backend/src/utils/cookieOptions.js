@@ -15,4 +15,19 @@ const refreshTokenCookieOptions = {
   maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days, matches JWT_REFRESH_EXPIRY
 };
 
-module.exports = { refreshTokenCookieOptions };
+// The CSRF cookie is deliberately NOT httpOnly - the frontend's JS needs
+// to read its value and echo it back as an X-CSRF-Token header (the
+// "double-submit cookie" pattern). See middlewares/csrf.js for why this
+// is safe: a cross-site attacker can trigger a request that carries the
+// cookie automatically, but cannot read the cookie's value from another
+// origin to put it in a header, so they can't produce a matching pair.
+const csrfCookieOptions = {
+  httpOnly: false,
+  secure: env.nodeEnv === 'production',
+  sameSite: 'lax',
+  domain: env.cookieDomain,
+  path: '/api/v1/auth',
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+};
+
+module.exports = { refreshTokenCookieOptions, csrfCookieOptions };

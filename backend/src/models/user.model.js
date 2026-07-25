@@ -53,6 +53,14 @@ function attachLinkedAccount(userId, provider, providerUserId) {
   });
 }
 
+function markEmailVerified(userId) {
+  return prisma.user.update({ where: { id: userId }, data: { isEmailVerified: true } });
+}
+
+function updatePassword(userId, passwordHash) {
+  return prisma.user.update({ where: { id: userId }, data: { password: passwordHash } });
+}
+
 module.exports = {
   findByEmail,
   findById,
@@ -60,4 +68,6 @@ module.exports = {
   createWithPassword,
   createWithLinkedAccount,
   attachLinkedAccount,
+  markEmailVerified,
+  updatePassword,
 };

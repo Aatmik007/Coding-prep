@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const jwtUtil = require('../utils/jwt');
 const tokenModel = require('../models/token.model');
+const userModel = require('../models/user.model');
 const ApiError = require('../utils/ApiError');
 
 // Why refresh tokens exist at all:
@@ -20,8 +21,8 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-async function issueTokenPair(userId) {
-  const accessToken = jwtUtil.signAccessToken(userId);
+async function issueTokenPair(userId, role) {
+  const accessToken = jwtUtil.signAccessToken(userId, role);
 
   const tokenId = crypto.randomUUID();
   const refreshToken = jwtUtil.signRefreshToken(userId, tokenId);
@@ -60,7 +61,9 @@ async function rotateRefreshToken(oldRefreshToken) {
   }
 
   await tokenModel.revokeById(existing.id);
-  return issueTokenPair(payload.sub);
+  const user = await userModel.findById(payload.sub);
+  if (!user) throw new ApiError(401, 'User no longer exists');
+  return issueTokenPair(user.id, user.role);
 }
 
 async function revokeAllSessions(userId) {

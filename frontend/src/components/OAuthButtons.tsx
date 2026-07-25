@@ -1,20 +1,17 @@
-// These are plain <a> tags, not React Router <Link>s or fetch calls.
-// OAuth login has to be a real full-page navigation: the browser needs to
-// leave our app entirely, go to Google/GitHub's own login page, and come
-// back. A client-side route or XHR request cannot do that.
 const API_URL = import.meta.env.VITE_API_URL;
 
 export default function OAuthButtons() {
   return (
     <div className="flex flex-col gap-3">
-      
+      <a
         href={`${API_URL}/auth/google`}
         className="flex items-center justify-center gap-3 rounded-md border border-ink-600 bg-ink-800 py-2.5 text-sm font-medium text-slate-200 transition hover:border-signal-500/50 hover:bg-ink-700"
       >
         <GoogleMark />
         Continue with Google
       </a>
-      
+
+      <a
         href={`${API_URL}/auth/github`}
         className="flex items-center justify-center gap-3 rounded-md border border-ink-600 bg-ink-800 py-2.5 text-sm font-medium text-slate-200 transition hover:border-signal-500/50 hover:bg-ink-700"
       >

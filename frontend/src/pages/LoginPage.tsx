@@ -6,11 +6,6 @@ import Field from '../components/Field';
 import { useLogin } from '../hooks/useAuthQueries';
 
 export default function LoginPage() {
-  // "Controlled inputs": the input's displayed value is driven entirely by
-  // React state (`email`/`password`), not by the DOM itself. Every
-  // keystroke fires onChange, which updates state, which re-renders the
-  // input with the new value. This is what lets us validate/submit the
-  // form's data straight from state rather than reading the DOM manually.
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -18,7 +13,7 @@ export default function LoginPage() {
   const login = useLogin();
 
   function handleSubmit(e: FormEvent) {
-    e.preventDefault(); // stop the browser's default full-page form submit/reload
+    e.preventDefault();
     login.mutate(
       { email, password },
       { onSuccess: () => navigate('/dashboard') }
@@ -42,6 +37,13 @@ export default function LoginPage() {
           onChange={setPassword}
           autoComplete="current-password"
         />
+
+        <Link
+          to="/forgot-password"
+          className="-mt-2 self-end text-xs font-medium text-slate-500 hover:text-signal-500"
+        >
+          Forgot password?
+        </Link>
 
         {login.isError && (
           <p className="text-sm text-diffRemove" role="alert">
@@ -74,4 +76,4 @@ export default function LoginPage() {
       </p>
     </AuthLayout>
   );
-}//err
+}

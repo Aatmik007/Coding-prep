@@ -26,6 +26,9 @@ model User {
 
   linkedAccounts LinkedAccount[]
   refreshTokens  RefreshToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens     PasswordResetToken[]
+  githubAccount  GitHubAccount?
 
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -79,4 +82,237 @@ model RefreshToken {
   createdAt DateTime @default(now())
 
   @@map("refresh_tokens")
+}
+
+// Phase 2: one row per email-verification link sent to a user. Stored
+// hashed and single-use (`consumed`), same pattern as RefreshToken, so a
+// leaked database can't be used to verify arbitrary emails.
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  consumed  Boolean  @default(false)
+  expiresAt DateTime
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  createdAt DateTime @default(now())
+
+  @@map("email_verification_tokens")
+}
+
+// Phase 2: one row per "forgot password" link sent to a user. Same
+// hashed + single-use + expiring pattern as EmailVerificationToken.
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  consumed  Boolean  @default(false)
+  expiresAt DateTime
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  createdAt DateTime @default(now())
+
+  @@map("password_reset_tokens")
+}
+
+// ==========================================================================
+// PHASE 3 — GitHub Integration & Analytics Engine
+// ==========================================================================
+
+// One row per user who has connected GitHub for ANALYTICS (distinct from
+// LinkedAccount, which is used purely for "log in with GitHub" and only
+// requests a login-scoped token). This is a separate concept because
+// analytics requires a broader token scope (repo read access) that a user
+// explicitly grants through its own "Connect GitHub" flow, not the login
+// flow - a user should never be asked to grant repo access just to log in.
+// One-to-one with User: connecting again re-authorizes/updates this same
+// row rather than creating a second one (see github.service.js upsert).
+model GitHubAccount {
+  id       String @id @default(uuid())
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String @unique
+
+  githubUserId String @unique // GitHub's own numeric user id, as a string
+  username     String
+  name         String?
+  avatarUrl    String?
+  bio          String?
+  company      String?
+  location     String?
+  blog         String?
+  followers    Int    @default(0)
+  following    Int    @default(0)
+  publicRepos  Int    @default(0)
+
+  // The GitHub access token, AES-256-GCM encrypted at rest (see
+  // utils/encryption.js) - never stored or logged in plaintext. Nullable
+  // so a "disconnected" account can be soft-represented if ever needed,
+  // though the current disconnect flow deletes the row entirely.
+  accessTokenEncrypted String
+  scopes               String // comma-separated scopes actually granted, e.g. "read:user,repo"
+
+  syncStatus   GitHubSyncStatus @default(PENDING)
+  lastSyncedAt DateTime?
+  lastSyncError String?
+
+  repositories     Repository[]
+  languageStats    LanguageStats[]
+  contributions    Contribution[]
+  developerScores  DeveloperScore[]
+
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("github_accounts")
+}
+
+enum GitHubSyncStatus {
+  PENDING   // connected, first sync hasn't completed yet
+  SYNCING   // a sync is currently in progress
+  COMPLETED // most recent sync finished successfully
+  FAILED    // most recent sync attempt errored - see lastSyncError
+}
+
+// One row per repository owned by (or belonging to) a connected GitHub
+// account. Holds the raw metadata GitHub itself reports; derived/computed
+// analytics live in the paired RepositoryStats row instead, so a full
+// resync can refresh RepositoryStats independently of re-fetching
+// unchanged metadata fields.
+model Repository {
+  id              String        @id @default(uuid())
+  githubAccount   GitHubAccount @relation(fields: [githubAccountId], references: [id], onDelete: Cascade)
+  githubAccountId String
+
+  githubRepoId  String @unique // GitHub's own numeric repo id, as a string
+  name          String
+  fullName      String // "owner/name"
+  description   String?
+  htmlUrl       String
+  isPrivate     Boolean @default(false)
+  isArchived    Boolean @default(false)
+  isFork        Boolean @default(false)
+  defaultBranch String  @default("main")
+  primaryLanguage String?
+
+  stargazersCount Int @default(0)
+  forksCount      Int @default(0)
+  watchersCount   Int @default(0)
+  openIssuesCount Int @default(0) // as reported directly by GitHub (open issues + open PRs combined, per GitHub's own definition)
+  sizeKb          Int @default(0) // GitHub reports repo size in kilobytes
+
+  githubCreatedAt DateTime
+  githubPushedAt  DateTime? // timestamp of the last push - GitHub's cheapest proxy for "last commit"
+
+  stats RepositoryStats?
+
+  syncedAt DateTime @default(now())
+
+  @@index([githubAccountId])
+  @@map("repositories")
+}
+
+// Computed/derived analytics for a single repository - the numbers GitHub
+// doesn't hand back directly in the repo metadata payload and that our
+// sync service has to calculate via extra API calls (see
+// services/github/repoAnalytics.service.js). Split from Repository so a
+// "recompute stats" pass never has to touch the raw metadata columns.
+model RepositoryStats {
+  id           String     @id @default(uuid())
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  repositoryId String     @unique
+
+  commitCount      Int @default(0)
+  closedIssueCount Int @default(0)
+  contributorCount Int @default(0)
+  activeDays       Int @default(0) // distinct calendar days with a commit, sampled from recent commit history
+
+  computedAt DateTime @default(now())
+
+  @@map("repository_stats")
+}
+
+// One row per (githubAccountId, language) pair - the aggregated language
+// breakdown across ALL of that account's repositories, in bytes, computed
+// at sync time from GitHub's per-repo "languages" endpoint.
+model LanguageStats {
+  id              String        @id @default(uuid())
+  githubAccount   GitHubAccount @relation(fields: [githubAccountId], references: [id], onDelete: Cascade)
+  githubAccountId String
+
+  language   String
+  bytes      BigInt
+  percentage Float // 0-100, relative to this account's total bytes across all languages
+
+  computedAt DateTime @default(now())
+
+  @@unique([githubAccountId, language])
+  @@map("language_stats")
+}
+
+// One row per (githubAccountId, date) - a single day's contribution count,
+// the raw material the contribution heatmap, streaks, and "active
+// weekdays" analytics are all computed from. Populated from GitHub's
+// GraphQL contributionsCollection.contributionCalendar for the last year.
+model Contribution {
+  id              String        @id @default(uuid())
+  githubAccount   GitHubAccount @relation(fields: [githubAccountId], references: [id], onDelete: Cascade)
+  githubAccountId String
+
+  date  DateTime // stored at midnight UTC - represents a calendar day, not a timestamp
+  count Int      @default(0)
+
+  @@unique([githubAccountId, date])
+  @@index([githubAccountId, date])
+  @@map("contributions")
+}
+
+// One row per computed Developer Score snapshot. Kept as a history (not
+// overwritten in place) so a future "score over time" chart is just a
+// query away without needing a separate table later - see
+// services/github/score.service.js for the algorithm that produces these.
+model DeveloperScore {
+  id              String        @id @default(uuid())
+  githubAccount   GitHubAccount @relation(fields: [githubAccountId], references: [id], onDelete: Cascade)
+  githubAccountId String
+
+  totalScore Int // 0-100
+
+  contributionsScore Int // out of 20
+  repoQualityScore   Int // out of 12
+  starsScore         Int // out of 15
+  pullRequestScore   Int // out of 15
+  issueScore         Int // out of 10
+  openSourceScore    Int // out of 8
+  consistencyScore   Int // out of 10
+  diversityScore     Int // out of 10
+
+  computedAt DateTime @default(now())
+
+  @@index([githubAccountId, computedAt])
+  @@map("developer_scores")
+}
+
+// A generic, dependency-free cache: (key -> JSON value) with an expiry.
+// Used for two distinct purposes in Phase 3:
+//   1. Caching raw GitHub API responses (e.g. a repo's language
+//      breakdown) for a short TTL, to avoid re-fetching unchanged data on
+//      every dashboard load and to stay well under GitHub's rate limits.
+//   2. One-time-use storage for the GitHub "connect" OAuth state
+//      parameter (see services/github/oauthState.service.js), reusing
+//      this same table rather than adding a dedicated one.
+// Redis is the more typical home for this kind of cache and is already
+// planned for Phase 6's background-jobs work; until then, Postgres is the
+// only persistence layer wired into the app, so this table fills that gap
+// without adding new infrastructure this phase.
+model AnalyticsCache {
+  key       String   @id
+  value     Json
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("analytics_cache")
 }

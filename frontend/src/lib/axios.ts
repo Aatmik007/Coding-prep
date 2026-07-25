@@ -8,14 +8,33 @@ const api = axios.create({
   withCredentials: true,
 });
 
+// Reads a cookie's value by name. Used to pull the (non-httpOnly)
+// csrfToken cookie so it can be echoed back as a header - see the
+// backend's middlewares/csrf.js for the full double-submit explanation.
+function getCookie(name: string): string | null {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 // Request interceptor: attach the current in-memory access token to every
 // outgoing request, matching what backend/middlewares/authenticate.js
-// expects (`Authorization: Bearer <token>`).
+// expects (`Authorization: Bearer <token>`). Also attach the CSRF token
+// header on the two endpoints that are cookie-authenticated
+// (/auth/refresh, /auth/logout) - harmless to send it elsewhere since the
+// backend only checks it on those routes.
 api.interceptors.request.use((config) => {
   const token = useAuthStore.getState().accessToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+
+  if (config.url?.includes('/auth/refresh') || config.url?.includes('/auth/logout')) {
+    const csrfToken = getCookie('csrfToken');
+    if (csrfToken) {
+      config.headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+
   return config;
 });
 
